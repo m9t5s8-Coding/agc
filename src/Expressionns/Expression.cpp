@@ -3383,7 +3383,11 @@ CallExpression::analyze_semantics(Parser&               parser,
               arguments[i].get(), parser, diagnostic_location))
         return false;
     } else if (is_pointer_like_type(parameter_type) &&
-               as_index_target(arguments[i].get())) {
+               as_index_target(arguments[i].get()) &&
+               !is_pointer_like_type(argument_type)) {
+      // `&arr[i]` is needed when the element is a value such as `char`, but an
+      // indexed element that is already a pointer (`argv[0]` from `char**`)
+      // must be passed as the loaded pointer, not as the address of the slot.
       m_address_arguments[i] = true;
     }
   }

@@ -1,0 +1,151 @@
+# Self-hosting foundation demo.
+#
+# An AGC program that reads a source file from argv, tokenizes it, and writes a
+# report.  It exercises everything a self-hosted compiler front end needs:
+# process arguments, whole-file I/O, heap buffers, arrays, strings, and output.
+#
+# Build from the repository root with:
+#   build/agc examples/self_host/main.ag -I lib -o /tmp/ag_self_host
+#   /tmp/ag_self_host examples/self_host/main.ag /tmp/tokens.txt
+
+mod ag::fs;
+mod ag::String;
+
+import ag::fs { read_file, write_text };
+import ag::String { String, string_new, string_from_int };
+
+func strlen(text: char*) -> int {
+  var length: int = 0;
+  while (text[length] != 0) {
+    length++;
+  }
+  return length;
+}
+
+func is_alpha(ch: char) -> bool =>
+  (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || ch == '_';
+
+func is_digit(ch: char) -> bool => ch >= '0' && ch <= '9';
+
+func main(argc: int, argv: char**) -> int {
+  # With no arguments, scan this file so the example is runnable on its own.
+  var source_path: char* = "examples/self_host/main.ag";
+  if (argc >= 2) {
+    source_path = argv[1];
+  }
+
+  let source = read_file(source_path);
+  if (source == null) {
+    write("cannot read source file\n", 24);
+    return 2;
+  }
+  let size = strlen(source);
+
+  # Parallel dynamic arrays of 8-byte slots.  Each slot holds either a small
+  # integer or a pointer, which is enough for tokens in a bootstrap compiler.
+  var capacity: int   = 256;
+  var count: int      = 0;
+  var kinds: int*     = agc:alloc(capacity * 8);
+  var starts: int*    = agc:alloc(capacity * 8);
+  var lengths: int*   = agc:alloc(capacity * 8);
+
+  var index: int = 0;
+  while (index < size) {
+    let ch = source[index];
+
+    # Skip whitespace and `#` comments.
+    if (ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r') {
+      index++;
+      continue;
+    }
+    if (ch == '#') {
+      while (index < size && source[index] != '\n') {
+        index++;
+      }
+      continue;
+    }
+
+    var kind: int = 4;            # punctuation
+    let start: int = index;
+
+    if (is_alpha(ch)) {
+      kind = 1;                   # identifier / keyword
+      while (index < size &&
+             (is_alpha(source[index]) || is_digit(source[index]))) {
+        index++;
+      }
+    } else if (is_digit(ch)) {
+      kind = 2;                   # number
+      while (index < size && is_digit(source[index])) {
+        index++;
+      }
+    } else if (ch == '"') {
+      kind = 3;                   # string literal
+      index++;
+      while (index < size && source[index] != '"') {
+        if (source[index] == '\\' && index + 1 < size) {
+          index++;
+        }
+        index++;
+      }
+      if (index < size) {
+        index++;
+      }
+    } else {
+      index++;
+    }
+
+    # Grow all three arrays together when full.
+    if (count >= capacity) {
+      let next_capacity: int   = capacity * 2;
+      var next_kinds: int*     = agc:alloc(next_capacity * 8);
+      var next_starts: int*    = agc:alloc(next_capacity * 8);
+      var next_lengths: int*   = agc:alloc(next_capacity * 8);
+      agc:memcpy(next_kinds, kinds, count * 8);
+      agc:memcpy(next_starts, starts, count * 8);
+      agc:memcpy(next_lengths, lengths, count * 8);
+      agc:free(kinds);
+      agc:free(starts);
+      agc:free(lengths);
+      kinds = next_kinds;
+      starts = next_starts;
+      lengths = next_lengths;
+      capacity = next_capacity;
+    }
+
+    kinds[count] = kind;
+    starts[count] = start;
+    lengths[count] = index - start;
+    count++;
+  }
+
+  # Build a human-readable token report with the growable String type.
+  var report: String = string_new();
+  report << "tokens: " << string_from_int(count) << "\n";
+  for i in 0..count {
+    let begin: int = starts[i];
+    report << string_from_int(i) << " kind=" << string_from_int(kinds[i])
+           << " text=";
+    var j: int = begin;
+    while (j < begin + lengths[i]) {
+      report << source[j];
+      j++;
+    }
+    report << "\n";
+  }
+
+  write(report.c_str(), report.size());
+
+  if (argc >= 3) {
+    if (write_text(argv[2], report.c_str()) != 0) {
+      return 3;
+    }
+  }
+
+  report.deallocate();
+  agc:free(source);
+  agc:free(kinds);
+  agc:free(starts);
+  agc:free(lengths);
+  return 0;
+}

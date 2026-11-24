@@ -1,0 +1,115 @@
+# ag::fs - file I/O and process helpers for AGC.
+#
+# Load it with:
+#
+#   mod ag::fs;
+#   import ag::fs { read_file, write_file, file_exists };
+#
+# These functions wrap the platform C runtime through `extern "c"`.  The C file
+# API and `system()` are available on both Linux and Windows; link against the
+# host C runtime as usual.  Text is handled as NUL-terminated byte strings,
+# matching the rest of AGC's text APIs.
+
+mod ag::fs;
+
+extern "c" {
+  func fopen(path: char*, mode: char*) -> void*;
+  func fclose(file: void*) -> int;
+  func fread(buffer: void*, size: u64, count: u64, file: void*) -> u64;
+  func fwrite(buffer: void*, size: u64, count: u64, file: void*) -> u64;
+  func system(command: char*) -> int;
+}
+
+pub const SEEK_SET: int = 0;
+pub const SEEK_CUR: int = 1;
+pub const SEEK_END: int = 2;
+
+func fs_strlen(text: char*) -> int {
+  var length: int = 0;
+  while (text[length] != 0) {
+    length = length + 1;
+  }
+  return length;
+}
+
+pub func length(text: char*) -> int => fs_strlen(text);
+
+# True when the file can be opened for reading.
+pub func file_exists(path: char*) -> bool {
+  let file = fopen(path, "rb");
+  if (file == null) {
+    return false;
+  }
+  fclose(file);
+  return true;
+}
+
+# Read an entire file into a fresh NUL-terminated buffer.  The caller owns the
+# buffer and should release it with `agc:free`.  Returns null when the file
+# cannot be opened or read.
+pub func read_file(path: char*) -> char* {
+  let file = fopen(path, "rb");
+  if (file == null) {
+    return null;
+  }
+
+  # Grow in chunks instead of using ftell: C `long` is 32-bit on Windows and
+  # 64-bit on Linux, so this keeps one code path for both platforms.
+  var capacity: int = 4096;
+  var length: int = 0;
+  var buffer: char* = agc:alloc(capacity + 1);
+  if (buffer == null) {
+    fclose(file);
+    return null;
+  }
+
+  while (true) {
+    if (length + 4096 >= capacity) {
+      let next_capacity: int = capacity * 2;
+      var next_buffer: char* = agc:alloc(next_capacity + 1);
+      if (next_buffer == null) {
+        agc:free(buffer);
+        fclose(file);
+        return null;
+      }
+      agc:memcpy(next_buffer, buffer, length);
+      agc:free(buffer);
+      buffer = next_buffer;
+      capacity = next_capacity;
+    }
+
+    var chunk: char* = buffer + length;
+    let count: u64 = fread(chunk, 1u64, 4096u64, file);
+    length = length + count as int;
+    if (count < 4096u64) {
+      break;
+    }
+  }
+
+  buffer[length] = 0;
+  fclose(file);
+  return buffer;
+}
+
+# Write exactly `length` bytes from `data`.  Returns 0 on success, -1 when the
+# file cannot be opened, and -2 for a short write.
+pub func write_file(path: char*, data: char*, length: int) -> int {
+  let file = fopen(path, "wb");
+  if (file == null) {
+    return -1;
+  }
+  let written: u64 = fwrite(data, 1u64, length as u64, file);
+  fclose(file);
+  if (written != length as u64) {
+    return -2;
+  }
+  return 0;
+}
+
+# Convenience wrapper for NUL-terminated text.
+pub func write_text(path: char*, text: char*) -> int =>
+  write_file(path, text, fs_strlen(text));
+
+# Invoke a command through the system shell.  A self-hosted compiler can use
+# this to call `clang` on generated LLVM IR.
+pub func run(command: char*) -> int => system(command);

@@ -2,7 +2,9 @@
 #include "Parser.hpp"
 
 #include <algorithm>
+#include <cerrno>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -10,7 +12,12 @@
 #include <string>
 #include <vector>
 
+#if defined(AGC_PLATFORM_WINDOWS)
+#include <process.h>
+#else
+#include <sys/wait.h>
 #include <unistd.h>
+#endif
 
 namespace {
 
@@ -92,17 +99,52 @@ write_text(const EmitTarget&  target,
   return true;
 }
 
-std::string
-shell_quote(const std::string& value) {
-  std::string quoted = "'";
-  for (const char character : value) {
-    if (character == '\'')
-      quoted += "'\\''";
-    else
-      quoted += character;
+int
+host_process_id() {
+#if defined(AGC_PLATFORM_WINDOWS)
+  return static_cast<int>(::_getpid());
+#else
+  return static_cast<int>(::getpid());
+#endif
+}
+
+// Invoke clang directly with an argument vector.  This avoids shell quoting
+// entirely, so paths and link arguments behave the same on POSIX and Windows.
+bool
+run_clang(const std::vector<std::string>& arguments) {
+#if defined(AGC_PLATFORM_WINDOWS)
+  std::vector<const char*> argv;
+  argv.reserve(arguments.size() + 1);
+  for (const auto& argument : arguments)
+    argv.push_back(argument.c_str());
+  argv.push_back(nullptr);
+  return ::_spawnvp(_P_WAIT, "clang", argv.data()) == 0;
+#else
+  std::vector<char*> argv;
+  argv.reserve(arguments.size() + 1);
+  for (const auto& argument : arguments)
+    argv.push_back(const_cast<char*>(argument.c_str()));
+  argv.push_back(nullptr);
+
+  const pid_t child = ::fork();
+  if (child < 0) {
+    std::cerr << "Error: cannot start clang: " << std::strerror(errno) << '\n';
+    return false;
   }
-  quoted += "'";
-  return quoted;
+  if (child == 0) {
+    ::execvp("clang", argv.data());
+    ::_exit(127);
+  }
+
+  int status = 0;
+  while (::waitpid(child, &status, 0) < 0) {
+    if (errno != EINTR) {
+      std::cerr << "Error: cannot wait for clang: " << std::strerror(errno) << '\n';
+      return false;
+    }
+  }
+  return WIFEXITED(status) && WEXITSTATUS(status) == 0;
+#endif
 }
 
 bool
@@ -118,7 +160,7 @@ build_executable(const std::string&              llvm_ir,
     return false;
   }
 
-  const auto llvm_path = temp_directory / ("agc-" + std::to_string(::getpid()) + ".ll");
+  const auto llvm_path = temp_directory / ("agc-" + std::to_string(host_process_id()) + ".ll");
 
   {
     std::ofstream llvm_file(llvm_path, std::ios::binary);
@@ -136,25 +178,27 @@ build_executable(const std::string&              llvm_ir,
 
   // clang accepts textual LLVM IR and links it against the C runtime, which
   // is where the LLVM backend's __ag_* helpers get calloc/write/read/exit.
-  std::string compile_command = "clang -x ir -O0 -o " + shell_quote(output_path)
-                                + " " + shell_quote(llvm_path.string());
+  std::vector<std::string> clang_arguments = {
+      "clang", "-x", "ir", "-O0", "-o", output_path, llvm_path.string()};
   // `-x ir` persists across inputs.  Reset the language before an object file
   // or archive path so clang does not try to parse it as LLVM IR.
-  const bool has_link_input = std::any_of(
-      link_arguments.begin(), link_arguments.end(),
-      [](const std::string& argument) { return argument.empty() || argument.front() != '-'; });
-  if (has_link_input)
-    compile_command += " -x none";
+  const bool has_link_input
+      = std::any_of(link_arguments.begin(), link_arguments.end(), [](const std::string& argument) {
+          return argument.empty() || argument.front() != '-';
+        });
+  if (has_link_input) {
+    clang_arguments.push_back("-x");
+    clang_arguments.push_back("none");
+  }
   for (const auto& argument : link_arguments)
-    compile_command += " " + shell_quote(argument);
+    clang_arguments.push_back(argument);
 
-  const bool compiled = std::system(compile_command.c_str()) == 0;
+  const bool compiled = run_clang(clang_arguments);
 
   fs::remove(llvm_path, error);
 
   if (!compiled) {
-    std::cerr << "Error: failed to build LLVM executable '" << output_path
-              << "' (is clang installed?)\n";
+    std::cerr << "Error: failed to build LLVM executable '" << output_path << "' (is clang installed?)\n";
     return false;
   }
 
@@ -198,15 +242,13 @@ main(int   argc,
   // Keep the old `agc <file> -o json <path>` interface working.  Native
   // assembly output (`-o text`) has been removed while LLVM is the active
   // executable backend.
-  const bool legacy_text_mode
-      = argc == 5 && std::string(argv[2]) == "-o" && std::string(argv[3]) == "text";
+  const bool legacy_text_mode = argc == 5 && std::string(argv[2]) == "-o" && std::string(argv[3]) == "text";
   if (legacy_text_mode) {
     std::cerr << "Error: native assembly output has been removed; use --llvm-ir for LLVM IR\n";
     return EXIT_FAILURE;
   }
 
-  const bool legacy_mode
-      = argc == 5 && std::string(argv[2]) == "-o" && std::string(argv[3]) == "json";
+  const bool legacy_mode = argc == 5 && std::string(argv[2]) == "-o" && std::string(argv[3]) == "json";
 
   if (legacy_mode) {
     legacy_format      = ag::OutputFormat::JSON;
@@ -223,8 +265,7 @@ main(int   argc,
         executable_path = argv[index++];
       } else if (argument == "--llvm" || argument == "-llvm") {
         // Accepted for backwards compatibility; -o now always uses LLVM.
-      } else if (argument == "--llvm-ir" || argument == "-llvm-ir" ||
-                 argument == "--emit-llvm") {
+      } else if (argument == "--llvm-ir" || argument == "-llvm-ir" || argument == "--emit-llvm") {
         llvm_ir_target = parse_emit_target(index, argc, argv);
       } else if (argument == "-ir" || argument == "--ir" || argument == "--emit-ir") {
         ir_target = parse_emit_target(index, argc, argv);
@@ -276,8 +317,8 @@ main(int   argc,
     }
   }
 
-  if (!legacy_mode && !parse_only && !ir_target.enabled && !json_target.enabled
-      && !llvm_ir_target.enabled && executable_path.empty()) {
+  if (!legacy_mode && !parse_only && !ir_target.enabled && !json_target.enabled && !llvm_ir_target.enabled
+      && executable_path.empty()) {
     print_usage(std::cerr);
     return EXIT_FAILURE;
   }

@@ -42,8 +42,18 @@ func main() {
 }
 ```
 
-> **Runs.** A zero-argument `main` is what the examples use. Do not rely on
-> `argc`/`argv` parameters yet.
+> **Runs.** A zero-argument `main` is the common form. A program that needs
+> command-line arguments can declare `main(argc: int, argv: char**)`; `argv`
+> is an array of NUL-terminated strings and `argv[argc]` is null.
+>
+> ```ag
+> func main(argc: int, argv: char**) -> int {
+>     if (argc > 1) {
+>         write(argv[1], 3);
+>     }
+>     return argc - 1;
+> }
+> ```
 
 ---
 

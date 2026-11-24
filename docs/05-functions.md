@@ -409,7 +409,9 @@ Unsigned narrow returns (`u8`, `u16`, `u32`, `uint`, `bool`) are zero-extended
 into the AGC slot; signed returns are sign-extended.
 
 Structs by value, C varargs, callbacks/function pointers, and runtime library
-loading are not supported. Windows DLLs are not supported; linking is Unix-only.
+loading are not supported. Runtime DLL loading (`LoadLibrary`) is not supported;
+link-time `extern "c"` declarations work on both Linux and Windows hosts, with
+the target runtime selected by CMake's `AGC_PLATFORM_*` macro.
 Pass `null` or `nullptr` for pointer parameters that expect a null handle.
 
 When a C API passes structs by value, wrap the call in a small C shim that takes
@@ -417,8 +419,10 @@ scalar or pointer arguments and builds the structs in C. The
 [SFML example](../examples/sfml/README.md) does this for `sfVideoMode` and
 `sfColor` and links the result with `-L`/`-l`.
 
-> **Runs (Unix link-time).** Extern calls resolve against libc, archives, and
-> shared libraries when the executable is linked. The host target is Linux.
+> **Runs (link-time, Linux and Windows).** Extern calls resolve against the C
+> runtime, archives, import libraries, and shared libraries when the executable
+> is linked. The target runtime is selected by the compiler build's
+> `AGC_PLATFORM_*` macro.
 
 `test "name" { ... }` blocks are parsed and compiled out of normal executables.
 

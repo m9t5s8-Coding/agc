@@ -4,23 +4,89 @@
 #   build/agc examples/extern_c/main.ag -o /tmp/ag_extern_demo
 #   /tmp/ag_extern_demo
 #
-# These symbols come from the C runtime that clang links automatically.  For a
-# library outside the default runtime, add `-L <dir> -l <name>` or pass an
-# object/archive path with `--link-arg <path>`.
+# Every symbol below comes from the C runtime that clang links automatically,
+# so no -L/-l/--link-arg flags are needed.  To call a function from a different
+# C library, add its import library or archive at link time:
+#
+#   build/agc app.ag -L /path/to/lib -l mylib -o app
+#   build/agc app.ag --link-arg /path/to/libmylib.a -o app
+#
+# On Windows, pass the import .lib with --link-arg and keep the matching .dll
+# next to the executable or on PATH.  Runtime LoadLibrary/dlopen is unsupported.
 
 extern "c" {
+  # Plain scalar and pointer signatures work directly.
   func strlen(text: char*) -> int;
+  func strcmp(left: char*, right: char*) -> int;
   func puts(text: char*) -> int;
+
+  # FILE* is an opaque pointer, so use void* in AGC.
+  func fopen(path: char*, mode: char*) -> void*;
+  func fclose(file: void*) -> int;
+  func fwrite(buffer: void*, size: u64, count: u64, file: void*) -> u64;
+  func fread(buffer: void*, size: u64, count: u64, file: void*) -> u64;
+
+  # remove() is also in the C runtime; it is used here to clean up.
+  func remove(path: char*) -> int;
 }
 
-func main() -> int {
+func main(argc: int, argv: char**) -> int {
   puts("hello from libc");
 
-  # `strlen` returns a C `int` (i32), sign-extended into an AGC `int`.
-  let length: int = strlen("hello");
-  if (length != 5) {
+  # `strlen` returns C `int` (i32), sign-extended into an AGC `int`.
+  let text: char* = "hello from AGC file I/O";
+  let length: int = strlen(text);
+  if (length == 0) {
     return 1;
   }
 
+  # Write a file, close it, then reopen and read it back.  No fseek/ftell:
+  # C `long` differs between Windows and Linux, while size_t is u64 on both.
+  var path: char* = "ag_extern_c_demo.txt";
+  if (argc >= 2) {
+    path = argv[1];
+  }
+
+  let output = fopen(path, "wb");
+  if (output == null) {
+    return 2;
+  }
+  let written: u64 = fwrite(text, 1u64, length as u64, output);
+  if (fclose(output) != 0) {
+    return 3;
+  }
+  if (written != length as u64) {
+    return 4;
+  }
+
+  let input = fopen(path, "rb");
+  if (input == null) {
+    return 5;
+  }
+  var buffer: char* = agc:alloc(length + 1);
+  if (buffer == null) {
+    fclose(input);
+    return 6;
+  }
+
+  let read_count: u64 = fread(buffer, 1u64, length as u64, input);
+  buffer[length] = 0;
+  if (fclose(input) != 0) {
+    agc:free(buffer);
+    return 7;
+  }
+  if (read_count != length as u64) {
+    agc:free(buffer);
+    return 8;
+  }
+  if (strcmp(buffer, text) != 0) {
+    agc:free(buffer);
+    return 9;
+  }
+
+  agc:free(buffer);
+  if (remove(path) != 0) {
+    return 10;
+  }
   return 0;
 }

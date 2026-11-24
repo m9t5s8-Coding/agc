@@ -462,7 +462,58 @@ s.deallocate();                # correct
 
 ---
 
-## 13.8 Complete runnable example
+## 13.8 File I/O (`ag::fs`)
+
+The `ag::fs` module wraps the platform C file API (`fopen`/`fread`/`fwrite` and
+`system()`), so the same source builds on Linux and Windows hosts.
+
+```ag
+mod ag::fs;
+import ag::fs { read_file, write_text, file_exists, run };
+
+func main(argc: int, argv: char**) -> int {
+    if (argc != 3) {
+        return 1;
+    }
+    if (!file_exists(argv[1])) {
+        return 2;
+    }
+
+    # Whole file as a NUL-terminated buffer owned by the caller.
+    let source = read_file(argv[1]);
+    if (source == null) {
+        return 3;
+    }
+
+    # Write text or an explicit byte count.
+    if (write_text(argv[2], source) != 0) {
+        return 4;
+    }
+
+    # Invoke an external tool (for example, clang on generated IR).
+    # run("clang -x ir out.ll -o app");
+
+    agc:free(source);
+    return 0;
+}
+```
+
+| Function | Purpose |
+| --- | --- |
+| `file_exists(path: char*) -> bool` | True when the path can be opened for reading. |
+| `read_file(path: char*) -> char*` | Whole file into a fresh NUL-terminated buffer; `null` on failure. Free with `agc:free`. |
+| `write_file(path, data, length) -> int` | Write exactly `length` bytes; `0` on success. |
+| `write_text(path, text) -> int` | Write a NUL-terminated string. |
+| `run(command: char*) -> int` | Execute a command through `system()`. |
+| `length(text: char*) -> int` | Byte length of a NUL-terminated string. |
+
+`SEEK_SET`, `SEEK_CUR`, and `SEEK_END` are exported for callers that declare
+their own libc file functions. Text APIs assume UTF-8/ASCII bytes and do not
+support embedded NULs.
+
+---
+
+## 13.9 Complete runnable example
 
 ```ag
 # strings.ag

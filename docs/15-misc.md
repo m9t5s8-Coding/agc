@@ -111,7 +111,8 @@ sign-extended on returns); `u8`/`i8`/`char`/`bool` map to `i8`,
 `i64`; unsigned narrow returns are zero-extended and signed ones are
 sign-extended. `float` converts to and from a C `float`. Structs
 by value, C varargs, callbacks/function pointers, and runtime `dlopen` loading
-are not supported. This is Unix-only; Windows DLLs are not supported.
+are not supported. Link-time FFI works on both Linux and Windows hosts; runtime
+DLL loading (`LoadLibrary`) and Windows `.dll` imports are not supported.
 
 A prototype followed by an ordinary AGC definition still resolves normally:
 
@@ -123,8 +124,9 @@ func twice(value: int) -> int => value * 2;
 let n = twice(5);                   # 10
 ```
 
-> **Runs (Unix link-time).** Calls resolve against libc, archives, and shared
-> libraries at link time. The compiler targets Linux.
+> **Runs (link-time, Linux and Windows).** Calls resolve against the C runtime,
+> archives, import libraries, and shared libraries at link time. The target
+> runtime is selected by the compiler build's `AGC_PLATFORM_*` macro.
 
 ---
 
@@ -394,7 +396,7 @@ out-parameters, or your own enums (chapter 12).
 
 ### No Windows DLLs or runtime library loading
 
-`extern "c"` is link-time only and Unix-only. There is no `LoadLibrary` /
+`extern "c"` is link-time only. There is no `LoadLibrary` /
 `GetProcAddress` equivalent, and no `dlopen` / `dlsym` runtime lookup. Loading a
 library whose name is only known at run time would need function-pointer values
 and indirect calls, which the compiler does not have.
@@ -440,8 +442,10 @@ references are not diagnosed.
 | `T?`, postfix `?` / `!` | **No-op** | Storage and behavior are unchanged. |
 | `orelse`, `??`, `??=` | **Runs** | Truthiness is “non-zero”; no optional wrapper. |
 | `ag::String`, `ag::io`, f-strings | **Runs** | `^` alignment and `b`/`o`/`d` fall back to decimal. |
+| `ag::fs` (file I/O, `run`) | **Runs** | Whole-file read/write, existence checks, and `system()` through libc. |
+| `main(argc, argv)` | **Runs** | `argv` is `char**`; `argv[argc]` is null. |
 | Attributes, `comptime`, `box` | **No-op** | Parsed and ignored. |
-| `extern "c"` | **Runs (Unix link-time)** | Exact C symbol names; link with `-L`/`-l`/`--link-arg`. No structs by value, C varargs, callbacks, or DLLs. |
+| `extern "c"` | **Runs (link-time, Linux and Windows)** | Exact C symbol names; link with `-L`/`-l`/`--link-arg`. No structs by value, C varargs, callbacks, or runtime DLL loading. |
 | `test` blocks | **Parse-only** | Compiled out; `assert` unresolved. |
 | `spawn`, `async`, `await`, `<-` | **No-op** | Synchronous/pass-through. |
 | `@`-attributes on any statement | **Parse-only** | No validation. |

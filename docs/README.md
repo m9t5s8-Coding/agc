@@ -100,6 +100,7 @@ build/agc app.ag --link-arg ./libmylib.a -o /tmp/app
 | [14 — Concurrency and async](14-concurrency-async.md) | `spawn`, `async`, `await`, channel send/receive. |
 | [15 — Attributes, compile-time markers, and missing features](15-misc.md) | Attributes, tests, traits, `comptime`, `extern`, missing features, status summary. |
 | [16 — Cheat sheet and grammar](16-cheatsheet.md) | Compact reference, precedence table, EBNF-style grammar. |
+| [17 — Building toward a self-hosted compiler](17-self-hosting.md) | Bootstrap requirements, argv/file I/O, LLVM IR output, limitations. |
 
 ---
 

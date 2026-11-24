@@ -36,6 +36,26 @@ func main() -> int {
 build/agc hello.ag -I lib -o /tmp/hello
 ```
 
+Command-line arguments:
+
+```ag
+func main(argc: int, argv: char**) -> int {
+    if (argc > 1) { write(argv[1], 1); }
+    return argc - 1;
+}
+```
+
+File I/O and process helpers:
+
+```ag
+mod ag::fs;
+import ag::fs { read_file, write_text, file_exists, run };
+
+let source = read_file(argv[1]);    # NUL-terminated; free with agc:free
+write_text("out.txt", source);      # or write_file(path, data, length)
+run("clang -x ir out.ll -o app");   # system()
+```
+
 ---
 
 ## 16.2 Declarations
