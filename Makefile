@@ -5,6 +5,7 @@ CMAKE ?= cmake
 JOBS ?= 2
 BUILD_DIR ?= build
 PREFIX ?=
+USER_PREFIX ?= $(HOME)/.local
 
 ifeq ($(OS),Windows_NT)
   PLATFORM := windows
@@ -16,7 +17,7 @@ endif
 
 INSTALL_ARGS := $(if $(PREFIX),--prefix $(PREFIX),)
 
-.PHONY: all release debug relwithdebinfo install test list-libraries clean help
+.PHONY: all release debug relwithdebinfo install user-install test list-libraries clean help
 
 all: release
 
@@ -32,8 +33,16 @@ relwithdebinfo:
 	$(CMAKE) -S . -B $(BUILD_DIR)-relwithdebinfo -DCMAKE_BUILD_TYPE=RelWithDebInfo
 	$(CMAKE) --build $(BUILD_DIR)-relwithdebinfo -j $(JOBS)
 
-install: release
+# Install only; build separately so `sudo make install` never runs CMake as root.
+install:
+	@if [ ! -x "$(AGC)" ]; then \
+	  echo "Run 'make release' before 'make install'." >&2; \
+	  exit 1; \
+	fi
 	$(CMAKE) --install $(BUILD_DIR) $(INSTALL_ARGS)
+
+user-install: release
+	$(CMAKE) --install $(BUILD_DIR) --prefix "$(USER_PREFIX)"
 
 test: release
 	$(AGC) examples/all_features.ag -I lib -o $(BUILD_DIR)/all_features_test
@@ -56,7 +65,8 @@ help:
 	@echo "  release          Configure and build with CMAKE_BUILD_TYPE=Release"
 	@echo "  debug            Build in $(BUILD_DIR)-debug"
 	@echo "  relwithdebinfo   Build in $(BUILD_DIR)-relwithdebinfo"
-	@echo "  install          Install agc and the ag library (PREFIX=... supported)"
+	@echo "  install          Install a built tree (run 'make release' first; PREFIX=... supported)"
+	@echo "  user-install     Build and install under USER_PREFIX (default: ~/local)"
 	@echo "  test             Build and smoke-test representative examples"
 	@echo "  list-libraries   Show library roots and installed packages"
 	@echo "  clean            Remove all CMake build directories"

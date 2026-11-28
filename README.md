@@ -70,13 +70,25 @@ it needs multiple files.
 
 ## Install
 
+Build as your normal user first, then install with elevated permissions only if
+the prefix requires it:
+
 ```sh
+make release
 sudo cmake --install build
 
-# Or install into a custom prefix.
-cmake --install build --prefix /tmp/agc-prefix
+# Or install into a custom prefix without sudo.
+make install PREFIX=$HOME/.local
+
+# Convenience target: builds and installs under USER_PREFIX.
+make user-install                  # defaults to ~/.local
+make user-install USER_PREFIX=/opt/agc
+
 agc --list-libraries
 ```
+
+`make install` performs the install step only, so `sudo make install` will not
+reconfigure or rebuild the tree as root.
 
 The install tree contains:
 
