@@ -1,0 +1,1 @@
+pub func dot(a: int, b: int) -> int => a * b;

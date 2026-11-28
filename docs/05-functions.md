@@ -391,6 +391,11 @@ build/agc app.ag -L /path/to/lib -l mylib \
 build/agc app.ag --link-arg /path/to/libmylib.a -o /tmp/app
 ```
 
+An installed AGC package can supply the same flags through `agc.mod`
+(`link-path` becomes `-L`, and `link` is passed verbatim). They are added only
+when one of its modules is loaded, and command-line flags still work. See
+[18 — Installed libraries](18-library-system.md).
+
 Argument and return values are converted at the C ABI boundary:
 
 | AGC type | C ABI type |
@@ -421,7 +426,8 @@ scalar or pointer arguments and builds the structs in C. The
 
 > **Runs (link-time, Linux and Windows).** Extern calls resolve against the C
 > runtime, archives, import libraries, and shared libraries when the executable
-> is linked. The target runtime is selected by the compiler build's
+> is linked. Link flags may come from the command line or a loaded package's
+> `agc.mod`. The target runtime is selected by the compiler build's
 > `AGC_PLATFORM_*` macro.
 
 `test "name" { ... }` blocks are parsed and compiled out of normal executables.

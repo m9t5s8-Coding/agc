@@ -31,7 +31,8 @@
 #include "SymbolTable.hpp"
 #include "Token.hpp"
 #include "error_msg.hpp"
-#include "json.hpp"
+
+#include <nlohmann/json.hpp>
 
 #include <fstream>
 #include <utility>

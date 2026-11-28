@@ -61,6 +61,9 @@ tokenizing it — lives in [`examples/self_host/main.ag`](../examples/self_host/
 ```sh
 build/agc examples/self_host/main.ag -I lib -o /tmp/ag_self_host
 /tmp/ag_self_host examples/self_host/main.ag /tmp/tokens.txt
+
+# After installing agc and its standard library, -I lib is unnecessary:
+agc examples/self_host/main.ag -o /tmp/ag_self_host
 ```
 
 It reads its own source when no argument is given (or `argv[1]` when supplied),
@@ -84,6 +87,10 @@ is supplied.
 - **`extern "c"`** — call libc directly for anything the stdlib does not wrap
   (exact C symbol names; link-time FFI works on Linux and Windows, but runtime
   DLL loading is unsupported).
+- **Installed libraries** — after `cmake --install`, `mod ag::fs;` and
+  `mod ag::String;` work without `-I lib`. Your own AGC libraries can be
+  installed with `agc --install`, and their `agc.mod` can supply native link
+  flags; see [18 — Installed libraries](18-library-system.md).
 
 ---
 

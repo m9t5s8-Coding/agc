@@ -4,9 +4,14 @@ This folder documents the syntax that the **current** `agc` compiler actually
 accepts. It is organised by language area so you can open one short chapter at a
 time. Every chapter is written as a reference with commented examples.
 
-The canonical, runnable examples live in [`../examples/`](../examples). When this
-documentation and an old design file disagree, the compiler and `examples/`
-win.
+The canonical, runnable examples are indexed in
+[`examples/README.md`](../examples/README.md). When this documentation and an
+old design file disagree, the compiler and the examples win.
+
+The original design sketch is kept at
+[`plans/design-notes.md`](../plans/design-notes.md), and the syntax roadmap
+sketch is [`plans/plan.ag`](../plans/plan.ag). `plan.ag` is **Parse-only**: it
+checks syntax but does not compile to an executable.
 
 For a complete Unix FFI build, see the
 [SFML window example](../examples/sfml/README.md): it links CSFML through a small
@@ -32,21 +37,32 @@ If a chapter does not say otherwise, assume the syntax shown **Runs**.
 
 ## Build and run
 
-Requirements: CMake, a C++ toolchain, and `clang` (used to turn LLVM IR into an
-executable).
+Requirements: CMake 3.20+, a C++20 toolchain, `clang` (used to turn LLVM IR into
+an executable), and the `nlohmann_json` CMake package. The compiler now uses
+`find_package(nlohmann_json REQUIRED)` instead of a vendored header.
 
 ```sh
-# From the repository root.
-cmake -S . -B build
+# From the repository root. Release is the default single-config build type.
+make release
+
+# Equivalent CMake commands.
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j2
 
+# Other configurations are available too.
+make debug
+make relwithdebinfo
+
 # Build an executable.
-build/agc examples/demo.ag -I lib -o /tmp/ag_demo
-/tmp/ag_demo
+build/agc examples/all_features.ag -I lib -o /tmp/ag_all_features
+/tmp/ag_all_features
 ```
 
-The standard library lives in `lib/`, so programs that use `ag::io` or
-`ag::String` must pass `-I lib`.
+The standard library lives in `lib/` in the source tree, so programs that use
+`ag::io` or `ag::String` must pass `-I lib` when running `build/agc`. After
+`cmake --install`, the compiler finds the installed library automatically and
+`agc hello.ag -o hello` needs no `-I lib`. See
+[18 — Installed libraries](18-library-system.md).
 
 ### Compiler options
 
@@ -60,15 +76,27 @@ The standard library lives in `lib/`, so programs that use `ag::io` or
 | `-L <dir>` | Add a library search path. May be repeated. |
 | `-l <name>` | Link a library, for example `-lGL` or `-lm`. May be repeated. |
 | `--link-arg <arg>` | Pass one extra argument to the linker (an archive path, `-Wl,...`, and so on). |
+| `--lib-root <dir>` | Add a source-library root. May be repeated. |
+| `--no-system-libs` | Disable `AGC_PATH`, user, and system library roots. |
 | `--parse-only` | Parse only; skip semantic analysis and code generation. |
+| `--install <dir>` | Install an AGC package into the user library root. |
+| `--prefix <dir>` | Use a custom prefix with `--install`. |
+| `--list-libraries` | Show discovered library roots and installed packages. |
 | `-h`, `--help` | Show the compiler's own help text. |
 
 ```sh
 # Check that a file parses without requiring every referenced library.
-build/agc examples/plan.ag -I lib --parse-only
+build/agc plans/plan.ag -I lib --parse-only
 
 # Inspect generated LLVM IR.
 build/agc examples/demo.ag -I lib --llvm-ir /tmp/demo.ll
+
+# Install and use a user library without -I.
+agc --install ./my_library
+agc main.ag -o /tmp/app
+
+# Inspect installed packages.
+agc --list-libraries
 
 # Link a C shared library and record its runtime search path.
 build/agc gl.ag -I lib -L /usr/lib -l glfw -l GL -o /tmp/gl
@@ -101,6 +129,7 @@ build/agc app.ag --link-arg ./libmylib.a -o /tmp/app
 | [15 — Attributes, compile-time markers, and missing features](15-misc.md) | Attributes, tests, traits, `comptime`, `extern`, missing features, status summary. |
 | [16 — Cheat sheet and grammar](16-cheatsheet.md) | Compact reference, precedence table, EBNF-style grammar. |
 | [17 — Building toward a self-hosted compiler](17-self-hosting.md) | Bootstrap requirements, argv/file I/O, LLVM IR output, limitations. |
+| [18 — Installed libraries](18-library-system.md) | Library roots, manifests, install/list commands, linker metadata, versions. |
 
 ---
 

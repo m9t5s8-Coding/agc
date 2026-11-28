@@ -497,7 +497,8 @@ public:
   }
 
   // Module files are first looked up next to the declaring source file, then
-  // through the include paths supplied with `-I`/`--include`.
+  // through the include paths supplied with `-I`/`--include`, `--lib-root`,
+  // `AGC_PATH`, and the installed user/system roots.
   void
   add_include_path(std::string path) {
     m_include_paths.push_back(std::move(path));
@@ -506,6 +507,25 @@ public:
   const std::vector<std::string>&
   include_paths() const {
     return m_include_paths;
+  }
+
+  // Native link arguments contributed by installed library manifests.
+  void
+  add_library_link_argument(std::string argument) {
+    if (std::find(m_library_link_arguments.begin(), m_library_link_arguments.end(), argument)
+        == m_library_link_arguments.end())
+      m_library_link_arguments.push_back(std::move(argument));
+  }
+
+  void
+  add_library_link_arguments(const std::vector<std::string>& arguments) {
+    for (const auto& argument : arguments)
+      add_library_link_argument(argument);
+  }
+
+  const std::vector<std::string>&
+  library_link_arguments() const {
+    return m_library_link_arguments;
   }
 
   // Resolve an unqualified or module-qualified source name through the import
@@ -599,6 +619,7 @@ private:
   int                     m_loop_depth = 0;
   std::deque<std::string>  m_operator_names;
   std::vector<std::string> m_include_paths;
+  std::vector<std::string> m_library_link_arguments;
   bool                     m_pending_public = false;
   bool                     m_pending_static = false;
   bool                     m_in_extern_block = false;

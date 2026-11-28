@@ -1,0 +1,6 @@
+mod mymath::vector;
+import mymath::vector { dot };
+
+func main() -> int {
+    return dot(6, 7) - 42;
+}

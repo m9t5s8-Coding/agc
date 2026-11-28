@@ -1,362 +1,402 @@
 # AGC all-features tour
 #
-# This file is a valid, runnable example of the language features currently
-# supported by the compiler:
-#   * functions, prototypes, overloads, and pointer return types
-#   * let and var bindings, immutable-by-default parameters with `mut`, if/else,
-#     while, return, read, write, and exit
-#   * integer arithmetic, comparisons, logical operators, bitwise operators,
-#     and shifts
-#   * string literals, string escapes, string indexing, and byte writes
-#   * prefix and postfix unary operators
-#   * user-defined operator overloading in canonical and infix forms
-#   * explicit operator calls
-#   * user-defined operator[]
-#   * int*, int**, void*, and user-defined pointer types such as ostream*
-#   * alloc/free and malloc/dealloc
+# This is the comprehensive runnable example. It intentionally uses only
+# constructs that pass semantic analysis and code generation today. Constructs
+# that are only parsed or are currently no-ops are marked in comments and are
+# documented in docs/README.md.
 #
-# read() is demonstrated by read_demo(), which is intentionally not called so
-# this program stays non-interactive.
+# Build from the repository root with:
+#   build/agc examples/all_features.ag -I lib -o /tmp/ag_all_features
+#   /tmp/ag_all_features
+#
+# Covered here: comments, main(argc, argv), const/static/let/var, sized integers,
+# bool/uint, functions and prototypes, overloads, named arguments, variadics,
+# generics, expression bodies, structs, methods, static members, enums, match,
+# inline modules, file modules, imports, pointers, references, raw allocation,
+# arrays, tuples, map literals, operator overloading, control flow, guard,
+# with/defer, optional operators, casts, ranges, ag::String, ag::io, and
+# extern "c".
 
 # ---------------------------------------------------------------------------
-# String helpers
+# Modules and imports
 # ---------------------------------------------------------------------------
 
-func strlen(text : string) -> int {
-  var length : int = 0;
-  while (text[length] != 0) {
-    length = length + 1;
-  }
-  return length;
+mod ag::io;
+mod ag::String;
+
+import ag::io { eprintln, println };
+import ag::String { String, string_from, string_to_int };
+
+mod tour_math {
+    pub func square(value: int) -> int => value * value;
 }
 
-func to_string(value : int) -> string {
-  var buffer : string = alloc(32);
-  var number : int = value;
-  var length : int = 0;
-  var negative : int = 0;
-  var digit : int = 0;
-  var left : int = 0;
-  var right : int = 0;
-  var temporary : int = 0;
+import tour_math { square };
 
-  if (number == 0) {
-    buffer[0] = 48;  # '0'
-    buffer[1] = 0;
-    return buffer;
-  }
+# ---------------------------------------------------------------------------
+# Declarations and primitive types
+# ---------------------------------------------------------------------------
 
-  if (number < 0) {
-    negative = 1;
-  }
+type TourNumber = int;
 
-  while (number != 0) {
-    digit = number % 10;
-    if (digit < 0) {
-      digit = 0 - digit;
+const TOUR_LIMIT: int = 100;
+const TOUR_MASK: int = 0xFF_FF;
+const TOUR_BINARY: int = 0b1010_0110;
+const TOUR_OCTAL: int = 0o755;
+
+static var tour_global: int = 1;
+
+# ---------------------------------------------------------------------------
+# User types
+# ---------------------------------------------------------------------------
+
+struct TourPoint {
+    x: int,
+    y: int,
+}
+
+impl TourPoint {
+    static func origin() -> Self => TourPoint { x: 0, y: 0 };
+
+    func moved(self, dx: int, dy: int) -> Self =>
+        TourPoint { x: self.x + dx, y: self.y + dy };
+
+    func sum(self) -> int => self.x + self.y;
+}
+
+operator (left: TourPoint) + (right: TourPoint) -> TourPoint =>
+    TourPoint { x: left.x + right.x, y: left.y + right.y };
+
+enum TourStatus {
+    Ok,
+    Error(string),
+    Pending(int),
+    Moved { x: int, y: int },
+}
+
+func tour_classify(status: TourStatus) -> int {
+    return match status {
+        TourStatus::Ok => 1,
+        TourStatus::Error(message) => 2,
+        TourStatus::Pending(code) if code > 5 => code,
+        TourStatus::Pending(code) => code + 10,
+        TourStatus::Moved { x, y } => x + y,
+        _ => 0,
+    };
+}
+
+# ---------------------------------------------------------------------------
+# Generic syntax (type-erased in the current compiler)
+# ---------------------------------------------------------------------------
+
+struct TourBox<T> {
+    value: T,
+}
+
+impl<T> TourBox<T> {
+    func make(value: T) -> Self => TourBox { value: value };
+
+    func get(self) -> T => self.value;
+}
+
+func tour_max<T>(a: T, b: T) -> T {
+    if ((a as int) > (b as int)) {
+        return a;
     }
-    buffer[length] = 48 + digit;
-    length = length + 1;
-    number = number / 10;
-  }
+    return b;
+}
 
-  if (negative == 1) {
-    buffer[length] = 45;  # '-'
-    length = length + 1;
-  }
-  buffer[length] = 0;
-
-  left = 0;
-  right = length - 1;
-  while (left < right) {
-    temporary = buffer[left];
-    buffer[left] = buffer[right];
-    buffer[right] = temporary;
-    left = left + 1;
-    right = right - 1;
-  }
-  return buffer;
+func tour_add<T>(a: T, b: T) -> T {
+    return (a as int) + (b as int);
 }
 
 # ---------------------------------------------------------------------------
-# Function prototypes and overloads
+# Functions, overloads, references, and variadics
 # ---------------------------------------------------------------------------
 
-func describe(value : int) -> string;
-func describe(value : string) -> string;
+func tour_describe(value: int) -> string;
+func tour_describe(value: char*) -> string;
 
-func describe(value : int) -> string {
-  return "integer overload\n";
+func tour_describe(value: int) -> string {
+    return "integer";
 }
 
-func describe(value : string) -> string {
-  return value;
+func tour_describe(value: char*) -> string {
+    return value;
 }
 
-# Overloads that differ only by pointer type.
-func forward(values : int*) -> int* {
-  return values;
+func tour_identity(value: int) -> int {
+    return value;
 }
 
-func forward(table : int**) -> int** {
-  return table;
+func tour_with_orelse(value: int) -> int {
+    let result = tour_identity(value) orelse return -1;
+    return result + 1;
 }
 
-func forward(stream : ostream*) -> ostream* {
-  return stream;
+func tour_offset(value: int, by: int) -> int => value + by;
+
+func tour_sum(values: int...) -> int {
+    var total: int = 0;
+    for value in values {
+        total += value;
+    }
+    return total;
 }
 
-# A void function that mutates memory owned by the caller.  The explicit
-# return statement is required by the current void-function implementation.
-func fill(mut buffer : string, first : int, second : int) -> void {
-  buffer[0] = first;
-  buffer[1] = second;
-  buffer[2] = 0;
-  return;
+func tour_positive(value: int) -> int {
+    guard (value > 0) else {
+        return -1;
+    }
+    return value;
 }
 
-func print_line(label : string, value : int) -> void {
-  write(label, strlen(label));
-  var number : string = to_string(value);
-  write(number, strlen(number));
-  write("\n", 1);
-  free(number);
-  return;
+func tour_by_value(mut value: int) -> int {
+    value = value + 1;
+    return value;
 }
 
-# read() is supported, but this demo is not called to keep the program
-# non-interactive.
-func read_demo() -> void {
-  var input : string = alloc(64);
-  read(input, 64);
-  write(input, 64);
-  free(input);
-  return;
+func tour_by_reference(value: &mut int) -> void {
+    value = value + 1;
+    return;
 }
 
-# ---------------------------------------------------------------------------
-# Operator prototypes and definitions
-# ---------------------------------------------------------------------------
-
-# Prototype followed by the definition of the same integer operator.
-operator+(left : int, right : int) -> int;
-operator+(left : int, right : int) -> int {
-  return left + right;
+func tour_read_reference(value: &int) -> int {
+    return value;
 }
 
-# Canonical string concatenation.
-operator+(left : string, right : string) -> string {
-  let left_size : int = strlen(left);
-  let right_size : int = strlen(right);
-  var result : string = alloc(left_size + right_size + 1);
-  var index : int = 0;
-
-  while (index < left_size) {
-    result[index] = left[index];
-    index = index + 1;
-  }
-
-  index = 0;
-  while (index < right_size) {
-    result[left_size + index] = right[index];
-    index = index + 1;
-  }
-
-  result[left_size + right_size] = 0;
-  return result;
+func tour_trace(value: int) -> void {
+    println(value);
+    return;
 }
 
-# Infix declaration form for a string stream.
-operator (text : string) << (value : string) -> string {
-  return text + value;
-}
-
-operator (text : string) << (value : int) -> string {
-  var number : string = to_string(value);
-  var result : string = text + number;
-  free(number);
-  return result;
-}
-
-# Infix declaration form using a pointer to a user-defined type.
-operator (stream : ostream*) << (value : int) -> ostream* {
-  return stream;
-}
-
-# Unary operator overloads.
-operator-(value : int) -> int {
-  return 0 - value;
-}
-
-operator*(value : int*) -> int {
-  return 77;
-}
-
-operator++(value : int) -> int {
-  return value + 10;
-}
-
-# Assignment syntax is built in, but an assignment operator can still be
-# declared and called explicitly as operator=.
-operator=(left : int, right : int) -> int {
-  return right;
-}
-
-# Canonical user-defined indexing for int* values.  String indexing remains
-# the compiler's built-in byte-index operation.
-operator[](values : int*, index : int) -> int {
-  return 100 + index;
+func tour_strlen(text: char*) -> int {
+    var length: int = 0;
+    while (text[length] != 0) {
+        length = length + 1;
+    }
+    return length;
 }
 
 # ---------------------------------------------------------------------------
-# Main feature tour
+# C FFI: only scalar arguments and raw pointers are used
 # ---------------------------------------------------------------------------
 
-func main() -> int {
-  let title : string = "AGC all-features demo\n";
-  write(title, strlen(title));
+extern "c" {
+    func strlen(text: char*) -> int;
+}
 
-  # Function prototypes and overloads.
-  let integer_description : string = describe(7);
-  let string_description : string = describe("string overload\n");
-  write(integer_description, strlen(integer_description));
-  write(string_description, strlen(string_description));
+# ---------------------------------------------------------------------------
+# Main tour
+# ---------------------------------------------------------------------------
 
-  # String escapes: tab and newline.
-  let escaped : string = "escapes: tab[\t] newline follows\n";
-  write(escaped, strlen(escaped));
+func main(argc: int, argv: char**) -> int {
+    println("AGC all-features tour");
 
-  # Arithmetic, comparisons, logical operators, bitwise operators, and shifts.
-  let arithmetic : int = ((20 + 4) * 3 - 2) / 5 % 5;
-  let shifts : int = (1 << 6) | (5 & 3) ^ (~0);
-  let comparisons : int = (arithmetic >= 0) + (arithmetic != 0) + (3 < 4) + (5 <= 5);
-  let logic : int = (arithmetic > 0 && shifts != 0) || 0;
-  var flag : bool = 1;
+    # argv is available; the first argument is the program path.
+    if (argc < 1) {
+        return 1;
+    }
+    if (argv[0] == null) {
+        return 2;
+    }
 
-  if (flag && logic) {
-    print_line("arithmetic: ", arithmetic);
-    print_line("shifts: ", shifts);
-    print_line("comparisons: ", comparisons);
-  } else {
-    let failed : string = "arithmetic checks failed\n";
-    write(failed, strlen(failed));
-  }
+    # let/var, inference, const literals, and static storage.
+    let inferred: TourNumber = 7;
+    var mutable: int = 0;
+    let flag: bool = false;
+    let unsigned: uint = 0u;
+    if (inferred != 7 || mutable != 0 || flag || unsigned != 0u) {
+        return 3;
+    }
+    if (TOUR_LIMIT != 100 || TOUR_MASK != 65535 ||
+        TOUR_BINARY != 166 || TOUR_OCTAL != 493) {
+        return 4;
+    }
+    tour_global += 1;
+    if (tour_global != 2) {
+        return 5;
+    }
 
-  # Prefix and postfix unary operators.
-  var counter : int = 5;
-  let post_increment : int = counter++;
-  let pre_increment : int = ++counter;
-  let post_decrement : int = counter--;
-  let pre_decrement : int = --counter;
-  counter++;
+    # Fixed-width integers use their declared width for arithmetic.
+    var small: u8 = 250u8;
+    let signed_small: i8 = -5i8;
+    let word: u16 = 60000u16;
+    let signed_word: i16 = -30000i16;
+    let large: u32 = 4000000000u32;
+    let signed_large: i32 = -2000000000i32;
+    let wide: u64 = 18446744073709551615u64;
+    let signed_wide: i64 = -123456789i64;
+    if (small + 10u8 != 4) { return 6; }
+    if (signed_small != -5 || word != 60000 || signed_word != -30000) { return 7; }
+    if (large != 4000000000 || signed_large != -2000000000) { return 8; }
+    if (wide / 2u64 != 9223372036854775807u64) { return 9; }
+    if (signed_wide / 2i64 != -61728394i64) { return 10; }
 
-  let positive : int = +counter;
-  let negative : int = -counter;
-  let explicit_negative : int = operator-(counter);
-  let complemented : int = ~counter;
-  let logical_not : int = !counter;
-  let explicit_increment : int = operator++(counter);
+    # bool values work as match patterns.
+    let state = match flag {
+        true => 1,
+        false => 0,
+    };
+    if (state != 0) {
+        return 11;
+    }
 
-  print_line("counter: ", counter);
-  print_line("increment/decrement total: ",
-             post_increment + pre_increment + post_decrement + pre_decrement);
-  print_line("unary total: ",
-             positive + negative + explicit_negative + complemented + logical_not + explicit_increment);
+    # Functions: prototypes, overloads, named arguments, and pipelines.
+    # String literals are byte pointers; compare their content, not addresses.
+    if (tour_strlen(tour_describe(7)) != 7) { return 12; }
+    if (tour_strlen(tour_describe("text")) != 4) { return 13; }
+    if (tour_offset(by: 2, value: 5) != 7) { return 14; }
+    if ((5 |> tour_offset(2)) != 7) { return 15; }
+    if (tour_add<int>(3, 4) != 7) { return 16; }
 
-  # Implicit and explicit binary operator calls.
-  let implicit_sum : int = 4 + 5;
-  let explicit_sum : int = operator+(4, 5);
-  let explicit_assignment : int = operator=(1, 2);
-  print_line("implicit + explicit +: ", implicit_sum + explicit_sum);
-  print_line("explicit operator=: ", explicit_assignment);
+    # Variadics, array literals, spread, and ranges.
+    let numbers = [1, 2, 3];
+    if (tour_sum() != 0 || tour_sum(1, 2, 3, 4) != 10 ||
+        tour_sum(...numbers) != 6) {
+        return 17;
+    }
+    var range_total: int = 0;
+    for index in 0..=5 {
+        range_total += index;
+    }
+    if (range_total != 15) { return 18; }
+    if (!(3 in 1..=5) || (9 in 1..=5)) { return 19; }
+    if (!(2 in [1, 2, 3])) { return 20; }
 
-  # Infix string stream operators and explicit calls.
-  var text : string = "operators";
-  var first_text : string = text << " + indexing";
-  var second_text : string = first_text << 42;
-  free(first_text);
-  text = second_text;
-  write(text, strlen(text));
-  write("\n", 1);
+    # Control flow: while, loop, break, continue, and if/else.
+    var count: int = 0;
+    loop {
+        count += 1;
+        if (count >= 5) {
+            break;
+        }
+    }
+    if (count != 5) { return 21; }
 
-  let explicit_text : string = operator+(text, "!");
-  let explicit_stream : string = operator<<(explicit_text, " explicit");
-  write(explicit_stream, strlen(explicit_stream));
-  write("\n", 1);
+    var odds: int = 0;
+    var index: int = 0;
+    while (index < 10) {
+        index += 1;
+        if (index % 2 == 0) {
+            continue;
+        }
+        odds += index;
+    }
+    if (odds != 25) { return 22; }
 
-  # ostream*-style stream operator from the requested syntax.
-  var stream : ostream*;
-  stream = forward(stream);
-  if ((stream << 7) == stream) {
-    let stream_message : string = "ostream* operator<< works\n";
-    write(stream_message, strlen(stream_message));
-  }
+    # Generic syntax and guard.
+    let boxed = TourBox::make(42);
+    if (boxed.get() != 42) { return 23; }
+    if (tour_max(3, 9) != 9) { return 24; }
+    if (tour_positive(7) != 7 || tour_positive(-1) != -1) { return 25; }
 
-  # Raw allocation, void*, malloc/dealloc, and pointer conversions.
-  var raw : void* = malloc(16);
-  var raw_bytes : string = raw;
-  raw_bytes[0] = 82;  # 'R'
-  raw_bytes[1] = 65;  # 'A'
-  raw_bytes[2] = 87;  # 'W'
-  raw_bytes[3] = 0;
-  write(raw_bytes, strlen(raw_bytes));
-  write("\n", 1);
+    # Struct literals, methods, operator overloads, and destructuring.
+    let point: TourPoint = TourPoint { x: 1, y: 2 };
+    let moved: TourPoint = point.moved(3, 4);
+    let combined: TourPoint = point + moved;
+    let TourPoint { x, y } = combined;
+    if (x + y != 13 || combined.sum() != 13) { return 26; }
+    let origin: TourPoint = TourPoint::origin();
+    if (origin.x != 0 || origin.y != 0) { return 27; }
 
-  var typed : int* = raw;
-  typed = forward(typed);
-  var table : int**;
-  table = forward(table);
+    # Enums with payloads, guards, and destructuring patterns.
+    let ok_status: TourStatus = TourStatus::Ok;
+    let error_status: TourStatus = TourStatus::Error("failed");
+    let pending_status: TourStatus = TourStatus::Pending(7);
+    let moved_status: TourStatus = TourStatus::Moved { x: 2, y: 3 };
+    if (tour_classify(ok_status) != 1) { return 28; }
+    if (tour_classify(error_status) != 2) { return 29; }
+    if (tour_classify(pending_status) != 7) { return 30; }
+    if (tour_classify(moved_status) != 5) { return 31; }
 
-  let dereferenced : int = *typed;
-  let explicit_dereferenced : int = operator*(typed);
-  dealloc(raw);
+    # Tuples and struct/tuple destructuring.
+    let pair: (int, string) = (7, "seven");
+    let (number, text) = pair;
+    if (number != 7 || text[0] != 's') { return 32; }
 
-  # User-defined operator[] and indexing inside a larger expression.
-  var numbers : int*;
-  let indexed : int = numbers[2];
-  let explicit_indexed : int = operator[](numbers, 3);
-  let indexed_sum : int = numbers[1] + numbers[2];
-  print_line("custom index: ", indexed);
-  print_line("explicit index: ", explicit_indexed);
-  print_line("index sum: ", indexed_sum);
+    # Optional-style operators: zero is the current absent representation.
+    if (tour_with_orelse(0) != -1 || tour_with_orelse(5) != 6) { return 33; }
+    let fallback = tour_identity(0) ?? 7;
+    if (fallback != 7) { return 34; }
+    var maybe: int = 0;
+    maybe ??= 42;
+    maybe ??= 7;
+    if (maybe != 42) { return 35; }
 
-  # String-buffer indexing, prefix/postfix updates, and a function mutating
-  # memory owned by the caller.
-  var buffer : string = alloc(4);
-  fill(buffer, 65, 66);
+    # Casts.
+    let narrow = 300 as char;
+    if (narrow as int != 44) { return 36; }
 
-  let old_byte : int = buffer[0]++;
-  let new_byte : int = ++buffer[0];
-  let byte_total : int = old_byte + new_byte + buffer[0] + buffer[1];
+    # Map literals and iteration.
+    let scores = map { "ann": 90, "bob": 75 };
+    var score_total: int = 0;
+    for (name, score) in scores {
+        if (tour_strlen(name) == 0) { return 37; }
+        score_total += score;
+    }
+    if (score_total != 165) { return 38; }
 
-  write(buffer, 2);
-  write("\n", 1);
-  print_line("byte total: ", byte_total);
-  free(buffer);
+    # with/defer (deferred calls run when the block exits normally).
+    var deferred: int = 0;
+    with (let bonus = tour_add<int>(total_hint(), 5)) {
+        if (bonus != 10) { return 39; }
+        deferred = bonus;
+    }
+    if (deferred != 10) { return 40; }
+    {
+        defer tour_trace(-1);
+        tour_trace(1);
+    }
 
-  # Combine the results so every computed value is observable.
-  let total : int = arithmetic + shifts + comparisons + logic + counter +
-                    post_increment + pre_increment + post_decrement +
-                    pre_decrement + positive + negative + explicit_negative +
-                    complemented + logical_not + explicit_increment +
-                    implicit_sum + explicit_sum + explicit_assignment +
-                    indexed + explicit_indexed + indexed_sum + dereferenced +
-                    explicit_dereferenced + old_byte + new_byte + byte_total;
-  print_line("total: ", total);
+    # Raw pointers, references, null, allocation, and pointer indexing.
+    let empty: int* = null;
+    if (empty != nullptr) { return 41; }
+    var heap: int* = agc:alloc(32);
+    if (heap == null) { return 42; }
+    heap[0] = 10;
+    heap[1] = 20;
+    if (heap[0] != 10 || heap[1] != 20) { return 43; }
+    let alias: int* = &heap[0];
+    if (*alias != 10) { return 44; }
 
-  if (total != 0) {
-    let done : string = "all features executed\n";
-    write(done, strlen(done));
-  } else {
-    let failure : string = "feature check failed\n";
-    write(failure, strlen(failure));
-  }
+    var reference_value: int = 50;
+    let shared: &int = &reference_value;
+    if (tour_read_reference(shared) != 50) { return 45; }
+    tour_by_reference(reference_value);
+    if (reference_value != 51) { return 46; }
+    if (tour_by_value(reference_value) != 52) { return 47; }
+    if (reference_value != 51) { return 48; }
 
-  free(text);
-  free(explicit_text);
-  free(explicit_stream);
+    var bytes: char* = agc:alloc(8);
+    if (bytes == null) { return 49; }
+    bytes[0] = 'A';
+    bytes[1] = 'B';
+    bytes[2] = 0;
+    if (bytes[0] != 'A' || bytes[1] != 'B' || bytes[2] != 0) { return 50; }
+    agc:free(bytes);
+    agc:free(heap);
 
-  # Demonstrate the exit statement after all resources are released.
-  exit(0);
-  return 0;
+    # Standard-library String and low-level output.
+    var greeting: String = string_from("hello");
+    greeting.append(", AGC");
+    if (greeting != "hello, AGC") { return 51; }
+    greeting.deallocate();
+
+    let banner: char* = "all features executed\n";
+    agc:write(banner, tour_strlen(banner));
+
+    # FFI with the C runtime.
+    if (strlen(banner) != tour_strlen(banner)) { return 52; }
+
+    # Explicit operator call.
+    if ((operator+(point, moved)).sum() != 13) { return 53; }
+
+    println("all features ok");
+    return 0;
+}
+
+func total_hint() -> int {
+    static var value: int = 5;
+    return value;
 }

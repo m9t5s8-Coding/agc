@@ -1,4 +1,5 @@
 #include "Lexer.hpp"
+#include "Library.hpp"
 #include "Parser.hpp"
 
 #include <algorithm>
@@ -40,7 +41,12 @@ print_usage(std::ostream& output) {
             "  -L <dir>         Add a library search path (repeatable)\n"
             "  -l <name>        Link a system library, e.g. -lGL or -lm (repeatable)\n"
             "  --link-arg <arg> Pass one extra argument to the linker\n"
+            "  --lib-root <dir> Add a source-library root (repeatable)\n"
+            "  --no-system-libs Disable AGC_PATH, user, and system library roots\n"
             "  --parse-only     Parse without semantic analysis or code generation\n"
+            "  --install <dir>  Install an AGC package into the user library root\n"
+            "  --prefix <dir>   Use <dir> as install prefix for --install\n"
+            "  --list-libraries List installed AGC packages\n"
             "  -h, --help       Show this help\n"
             "\n"
             "Legacy forms:\n"
@@ -49,6 +55,9 @@ print_usage(std::ostream& output) {
             "Examples:\n"
             "  agc main.ag -o test\n"
             "  agc main.ag -I lib -o test\n"
+            "  agc main.ag --lib-root ./libs -o test\n"
+            "  agc --install ./my_library\n"
+            "  agc --list-libraries\n"
             "  agc main.ag --llvm-ir test.ll\n"
             "  agc main.ag -ir test.ir\n"
             "  agc main.ag -json test.json\n"
@@ -147,6 +156,173 @@ run_clang(const std::vector<std::string>& arguments) {
 #endif
 }
 
+std::filesystem::path
+library_root_for_prefix(const std::filesystem::path& prefix) {
+  if (prefix.empty())
+    return {};
+  return prefix / "share" / "agc" / "modules";
+}
+
+int
+list_libraries() {
+  namespace fs = std::filesystem;
+
+  const auto roots = ag::library_roots(true);
+  std::cout << "Library roots:\n";
+  if (roots.empty()) {
+    std::cout << "  (none)\n";
+  } else {
+    for (const auto& root : roots)
+      std::cout << "  " << root.string() << '\n';
+  }
+
+  std::cout << "\nInstalled packages:\n";
+  bool found = false;
+  for (const auto& root : roots) {
+    std::error_code error;
+    if (!fs::is_directory(root, error) || error)
+      continue;
+
+    for (fs::directory_iterator iterator(root, error), end;
+         !error && iterator != end;
+         iterator.increment(error)) {
+      const auto& entry = *iterator;
+      if (!entry.is_directory(error) || error) {
+        error.clear();
+        continue;
+      }
+
+      const auto manifest = ag::read_library_manifest(entry.path() / "agc.mod");
+      if (!manifest || manifest->package.empty())
+        continue;
+
+      found = true;
+      std::cout << "  " << manifest->package;
+      if (!manifest->version.empty())
+        std::cout << " " << manifest->version;
+      if (!manifest->module_namespace.empty())
+        std::cout << " (namespace " << manifest->module_namespace << ")";
+      std::cout << "  [" << entry.path().string() << "]\n";
+    }
+  }
+  if (!found)
+    std::cout << "  (none)\n";
+
+  return EXIT_SUCCESS;
+}
+
+int
+install_library(const std::filesystem::path& source,
+                const std::filesystem::path& prefix) {
+  namespace fs = std::filesystem;
+
+  std::error_code error;
+  if (!fs::is_directory(source, error) || error) {
+    std::cerr << "Error: library source is not a directory: " << source.string() << '\n';
+    return EXIT_FAILURE;
+  }
+
+  const auto manifest = ag::read_library_manifest(source / "agc.mod");
+  if (!manifest) {
+    std::cerr << "Error: library directory needs an agc.mod manifest: "
+              << source.string() << '\n';
+    return EXIT_FAILURE;
+  }
+  if (manifest->package.empty() || !ag::is_valid_package_name(manifest->package)) {
+    std::cerr << "Error: agc.mod has an invalid package name\n";
+    return EXIT_FAILURE;
+  }
+
+  const auto root   = prefix.empty() ? ag::user_library_root() : library_root_for_prefix(prefix);
+  const auto target = root / manifest->package;
+
+  std::error_code source_error;
+  std::error_code target_error;
+  const auto      canonical_source = fs::weakly_canonical(source, source_error);
+  const auto      canonical_target = fs::weakly_canonical(target, target_error);
+  if (!source_error && !target_error && canonical_source == canonical_target) {
+    std::cerr << "Error: library source and install target are the same directory\n";
+    return EXIT_FAILURE;
+  }
+
+  if (fs::exists(target, error)) {
+    fs::remove_all(target, error);
+    if (error) {
+      std::cerr << "Error: cannot replace existing package at '" << target.string()
+                << "': " << error.message() << '\n';
+      return EXIT_FAILURE;
+    }
+  }
+  error.clear();
+
+  fs::create_directories(root, error);
+  if (error) {
+    std::cerr << "Error: cannot create library root '" << root.string()
+              << "': " << error.message() << '\n';
+    return EXIT_FAILURE;
+  }
+
+  fs::copy(source, target, fs::copy_options::recursive, error);
+  if (error) {
+    std::cerr << "Error: cannot install library to '" << target.string()
+              << "': " << error.message() << '\n';
+    return EXIT_FAILURE;
+  }
+
+  std::cout << "Installed " << manifest->package;
+  if (!manifest->version.empty())
+    std::cout << " " << manifest->version;
+  std::cout << " to " << target.string() << '\n';
+  return EXIT_SUCCESS;
+}
+
+int
+run_library_tool(int   argc,
+                 char* argv[]) {
+  namespace fs = std::filesystem;
+
+  fs::path source;
+  fs::path prefix;
+  bool     install = false;
+  bool     list    = false;
+
+  for (int index = 1; index < argc;) {
+    const std::string argument = argv[index++];
+    if (argument == "--install") {
+      if (index >= argc) {
+        std::cerr << "Error: --install requires a directory\n";
+        return EXIT_FAILURE;
+      }
+      source  = argv[index++];
+      install = true;
+    } else if (argument == "--prefix") {
+      if (index >= argc) {
+        std::cerr << "Error: --prefix requires a directory\n";
+        return EXIT_FAILURE;
+      }
+      prefix = argv[index++];
+    } else if (argument == "--list-libraries") {
+      list = true;
+    } else if (argument == "-h" || argument == "--help") {
+      print_usage(std::cout);
+      return EXIT_SUCCESS;
+    } else {
+      std::cerr << "Error: unknown library option '" << argument << "'\n";
+      print_usage(std::cerr);
+      return EXIT_FAILURE;
+    }
+  }
+
+  if (install == list) {
+    std::cerr << "Error: choose either --install <dir> or --list-libraries\n";
+    print_usage(std::cerr);
+    return EXIT_FAILURE;
+  }
+  if (install)
+    return install_library(source, prefix);
+  return list_libraries();
+}
+
 bool
 build_executable(const std::string&              llvm_ir,
                  const std::string&              output_path,
@@ -216,6 +392,12 @@ main(int   argc,
   }
 
   const std::string first_argument = argv[1];
+  const bool        library_tool
+      = first_argument == "--install" || first_argument == "--prefix"
+        || first_argument == "--list-libraries";
+  if (library_tool)
+    return run_library_tool(argc, argv);
+
   if (first_argument == "-h" || first_argument == "--help") {
     print_usage(std::cout);
     return EXIT_SUCCESS;
@@ -233,7 +415,9 @@ main(int   argc,
   EmitTarget               llvm_ir_target;
   std::string              executable_path;
   std::vector<std::string> include_paths;
+  std::vector<std::string> library_roots;
   std::vector<std::string> link_arguments;
+  bool                     no_system_libraries = false;
 
   ag::OutputFormat legacy_format = ag::OutputFormat::NONE;
   std::string      legacy_output_file;
@@ -279,6 +463,14 @@ main(int   argc,
         include_paths.emplace_back(argv[index++]);
       } else if (argument.rfind("-I", 0) == 0 && argument.size() > 2) {
         include_paths.push_back(argument.substr(2));
+      } else if (argument == "--lib-root" || argument == "--library-root") {
+        if (index >= argc) {
+          std::cerr << "Error: " << argument << " requires a directory\n";
+          return EXIT_FAILURE;
+        }
+        library_roots.emplace_back(argv[index++]);
+      } else if (argument == "--no-system-libs" || argument == "--no-system-libraries") {
+        no_system_libraries = true;
       } else if (argument == "--link-arg" || argument == "-link-arg") {
         if (index >= argc) {
           std::cerr << "Error: " << argument << " requires a value\n";
@@ -349,9 +541,22 @@ main(int   argc,
   parser.set_emit_native_assembly(json_target.enabled || legacy_format == ag::OutputFormat::JSON);
   for (const auto& include_path : include_paths)
     parser.add_include_path(include_path);
+  for (const auto& library_root : library_roots)
+    parser.add_include_path(library_root);
+  if (!no_system_libraries) {
+    for (const auto& root : ag::library_roots(true))
+      parser.add_include_path(root.string());
+  }
   parser.set_lexer(lexer);
   parser.set_parse_only(parse_only);
   parser.parse();
+
+  // Manifests of loaded library packages contribute native link arguments.
+  // Command-line flags win on duplicates, and ordering stays deterministic.
+  for (const auto& argument : parser.library_link_arguments()) {
+    if (std::find(link_arguments.begin(), link_arguments.end(), argument) == link_arguments.end())
+      link_arguments.push_back(argument);
+  }
 
   if (legacy_mode)
     return EXIT_SUCCESS;

@@ -138,7 +138,7 @@ c.id <- 5;                  # accepted, still a pass-through
 ## 14.5 Synchronization primitives
 
 There are no compiler-provided mutexes, atomics, semaphores, or condition
-variables. `examples/plan.ag` sketches imports such as `ag::sync`, but those
+variables. `plans/plan.ag` sketches imports such as `ag::sync`, but those
 modules do not exist in the repository.
 
 ```ag

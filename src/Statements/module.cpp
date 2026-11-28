@@ -1,6 +1,7 @@
 #include "Statements/module.hpp"
 
 #include "Lexer.hpp"
+#include "Library.hpp"
 #include "Parser.hpp"
 #include "Statements/Utils.hpp"
 #include "Token.hpp"
@@ -17,6 +18,12 @@
 
 namespace ag {
 namespace {
+
+struct ModuleFile {
+  std::filesystem::path    path;
+  std::vector<std::string> link_arguments;
+};
+
 std::string
 qualify_module_path(const Parser& parser, std::string_view path) {
   const std::string& scope = parser.current_module_path();
@@ -31,21 +38,86 @@ qualify_module_path(const Parser& parser, std::string_view path) {
   return scope + "::" + std::string(path);
 }
 
-std::optional<std::filesystem::path>
+std::string
+module_package_name(const std::string& relative_path) {
+  const auto separator = relative_path.find('/');
+  return separator == std::string::npos
+             ? std::string{}
+             : relative_path.substr(0, separator);
+}
+
+std::string
+module_inside_package(const std::string& relative_path) {
+  const auto separator = relative_path.find('/');
+  if (separator == std::string::npos)
+    return relative_path;
+  return relative_path.substr(separator + 1);
+}
+
+std::string
+module_lookup_key(const std::string& inside_path) {
+  const std::string extension = ".ag";
+  if (inside_path.size() > extension.size() &&
+      inside_path.compare(inside_path.size() - extension.size(), extension.size(), extension) == 0)
+    return inside_path.substr(0, inside_path.size() - extension.size());
+  return inside_path;
+}
+
+std::filesystem::path
+manifest_module_path(const LibraryManifest& manifest,
+                     const std::string&     inside_path) {
+  const auto key = module_lookup_key(inside_path);
+  auto       it  = manifest.module_paths.find(key);
+  if (it == manifest.module_paths.end())
+    it = manifest.module_paths.find(inside_path);
+  if (it == manifest.module_paths.end())
+    return inside_path;
+
+  std::filesystem::path path(it->second);
+  if (path.extension() != ".ag")
+    path.replace_extension(".ag");
+  return path;
+}
+
+std::optional<ModuleFile>
 find_module_file(const Parser& parser, const std::string& relative_path) {
   const std::filesystem::path filename(relative_path);
   const std::filesystem::path current_file(parser.get_filename());
 
-  std::vector<std::filesystem::path> candidates;
-  candidates.push_back(current_file.parent_path() / filename);
+  std::vector<std::filesystem::path> roots;
+  roots.push_back(current_file.parent_path());
   for (const auto& include_path : parser.include_paths())
-    candidates.push_back(std::filesystem::path(include_path) / filename);
-  candidates.emplace_back(filename);
+    roots.emplace_back(include_path);
+  roots.emplace_back(); // bare path relative to the current directory
 
-  std::error_code error;
-  for (const auto& candidate : candidates) {
-    if (std::filesystem::is_regular_file(candidate, error) && !error)
-      return candidate;
+  const std::string package = module_package_name(relative_path);
+  const std::string inside  = module_inside_package(relative_path);
+  std::error_code   error;
+
+  for (const auto& root : roots) {
+    if (!package.empty()) {
+      for (const auto& package_directory : package_directories(root, package)) {
+        const auto manifest = read_library_manifest(package_directory / "agc.mod");
+        auto       effective = manifest ? manifest_module_path(*manifest, inside)
+                                        : std::filesystem::path(inside);
+        if (manifest && !manifest->source_root.empty() && manifest->source_root != ".")
+          effective = manifest->source_root / effective;
+
+        const auto candidate = package_directory / effective;
+        if (std::filesystem::is_regular_file(candidate, error) && !error) {
+          ModuleFile result;
+          result.path = candidate;
+          if (manifest)
+            result.link_arguments = manifest->link_arguments;
+          return result;
+        }
+        error.clear();
+      }
+    }
+
+    const auto legacy = root.empty() ? filename : root / filename;
+    if (std::filesystem::is_regular_file(legacy, error) && !error)
+      return ModuleFile{legacy, {}};
     error.clear();
   }
   return std::nullopt;
@@ -124,21 +196,22 @@ ModuleStatement::ParseModule(Parser& parser) {
       print_error("\"Could not open module file\"", parser, module_stmt->m_location);
       return nullptr;
     }
+    parser.add_library_link_arguments(module_file->link_arguments);
 
     // The same module file can legitimately be named by several importers.
     // Parse it only once; later `mod` statements become empty.
     std::error_code    canonical_error;
-    std::string        module_key = std::filesystem::weakly_canonical(*module_file,
+    std::string        module_key = std::filesystem::weakly_canonical(module_file->path,
                                                               canonical_error)
                                         .string();
     if (canonical_error)
-      module_key = module_file->string();
+      module_key = module_file->path.string();
 
     if (get_module_table().is_module_file_loaded(module_key))
       return module_stmt;
     get_module_table().mark_module_file_loaded(std::move(module_key));
 
-    std::ifstream file(*module_file, std::ios::binary);
+    std::ifstream file(module_file->path, std::ios::binary);
     if (!file.is_open()) {
       print_error("\"Could not open module file\"", parser, module_stmt->m_location);
       return nullptr;
@@ -150,7 +223,7 @@ ModuleStatement::ParseModule(Parser& parser) {
 
     module_stmt->m_lexer = std::make_unique<Lexer>();
     module_stmt->m_lexer->set_source_code(module_stmt->m_source);
-    module_stmt->m_lexer->set_filename(module_file->string());
+    module_stmt->m_lexer->set_filename(module_file->path.string());
     module_stmt->m_lexer->tokenize();
 
     parser.parse_module_tokens(*module_stmt->m_lexer,

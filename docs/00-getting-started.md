@@ -98,12 +98,23 @@ func main() -> int {
 }
 ```
 
-Compile with the library directory on the include path:
+When running the compiler from the source tree, put the library directory on
+the include path:
 
 ```sh
 build/agc hello.ag -I lib -o /tmp/hello
 /tmp/hello
 ```
+
+After `cmake --install`, the installed compiler finds `ag::` modules
+automatically:
+
+```sh
+agc hello.ag -o /tmp/hello
+/tmp/hello
+```
+
+See [18 — Installed libraries](18-library-system.md).
 
 Everything is also reachable through the qualified module path without the
 `import` list:
@@ -159,7 +170,11 @@ The `lib/` directory is split into module parts. You load only what you need:
 | --- | --- | --- |
 | `lib/ag/String.ag` | `mod ag::String;` | `ag::String`, string helper functions and operators. |
 | `lib/ag/io.ag` | `mod ag::io;` | `println`, `eprintln`, `readln`, `cout`, `cin`, `endl`, `flush`. |
-| `lib/ag.ag` | `mod ag;` | Compatibility entry point that loads only `ag::String`. |
+| `lib/ag/fs.ag` | `mod ag::fs;` | Portable file read/write and process helpers. |
+| `lib/ag/agc.mod` | — | Installed `ag` package manifest. |
+
+There is no `ag.ag` entry point. Load the part you need directly with
+`mod ag::String;`, `mod ag::io;`, or `mod ag::fs;`.
 
 ```ag
 mod ag::String;
@@ -188,7 +203,7 @@ other future `ag` parts. See [09 — Modules and imports](09-modules-imports.md)
 features that are not semantically complete.
 
 ```sh
-build/agc examples/plan.ag -I lib --parse-only
+build/agc plans/plan.ag -I lib --parse-only
 ```
 
 It still requires module files to exist and every statement to be syntactically

@@ -33,7 +33,8 @@ func main() -> int {
 ```
 
 ```sh
-build/agc hello.ag -I lib -o /tmp/hello
+build/agc hello.ag -I lib -o /tmp/hello   # source tree
+agc hello.ag -o /tmp/hello                # installed compiler
 ```
 
 Command-line arguments:
@@ -96,7 +97,7 @@ type Alias = ExistingType;
 
 # Modules
 mod name { ... }                    # inline
-mod path::to::module;               # file module
+mod path::to::module;               # file module (local, -I, or installed root)
 import path;
 import path as alias;
 import path { name, other };
@@ -597,12 +598,13 @@ type_suffix    ::= "*" | "[" [ int_literal ] "]" | "?" ;
 | Declarations, functions, control flow, structs, enums, impls | **Runs** |
 | `uint`, sized integers, `bool` (`true`/`false` literals) | **Runs** |
 | Modules, imports, visibility | **Runs** (import visibility not enforced) |
+| Installed libraries, `agc.mod` | **Runs** (automatic roots, manifests, link flags, versions) |
 | Generics | **Runs (erased)**; generic enums missing |
 | Pointers, references, arrays, manual memory | **Runs** (no checks) |
 | `orelse`, `??`, `??=`, custom result enums | **Runs** |
 | `ag::String`, `ag::io`, f-strings | **Runs** |
 | `null` / `nullptr` pointer literal | **Runs** |
-| `extern "c"` | **Runs (Unix link-time)**; exact C symbols, no DLLs |
+| `extern "c"` | **Runs (link-time, Linux and Windows)**; exact C symbols, manifest link flags, no runtime DLLs |
 | `where` bounds, generic aliases, traits, tests | **Parse-only** |
 | `T?`, postfix `?`/`!`, `comptime`, `box`, attributes | **No-op** |
 | `spawn`, `async`, `await`, `<-` | **No-op (synchronous)** |
@@ -671,3 +673,5 @@ match value { 0 => ... }    # not exhaustive-checked; add `_ =>`
 - [13 — Strings, formatting, and I/O](13-strings-io.md)
 - [14 — Concurrency and async](14-concurrency-async.md)
 - [15 — Attributes, compile-time markers, and missing features](15-misc.md)
+- [17 — Building toward a self-hosted compiler](17-self-hosting.md)
+- [18 — Installed libraries](18-library-system.md)

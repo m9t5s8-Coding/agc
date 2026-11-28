@@ -104,6 +104,10 @@ build/agc app.ag -L /opt/mylib/lib -l mylib \
 build/agc app.ag --link-arg /opt/mylib/lib/libmylib.a -o /tmp/app
 ```
 
+An installed AGC package can provide these flags in its `agc.mod` manifest
+instead. Loading one of its modules adds `link-path` and `link` entries to the
+clang invocation; see [18 — Installed libraries](18-library-system.md).
+
 The common scalar mappings are: pointer-like AGC types pass as `ptr`; plain
 `int` maps to C `i32` (truncated from the AGC i64 slot on arguments,
 sign-extended on returns); `u8`/`i8`/`char`/`bool` map to `i8`,
@@ -125,8 +129,9 @@ let n = twice(5);                   # 10
 ```
 
 > **Runs (link-time, Linux and Windows).** Calls resolve against the C runtime,
-> archives, import libraries, and shared libraries at link time. The target
-> runtime is selected by the compiler build's `AGC_PLATFORM_*` macro.
+> archives, import libraries, and shared libraries at link time. Link flags may
+> also come from a loaded package's `agc.mod`. The target runtime is selected by
+> the compiler build's `AGC_PLATFORM_*` macro.
 
 ---
 
@@ -291,10 +296,10 @@ They are not an optional/`Option` value and do not convert to integers:
 let n: int = nullptr;           # error: Incompatible types
 ```
 
-A complete runnable demo is `examples/nullptr/main.ag`:
+A complete runnable demo is `examples/nullptr.ag`:
 
 ```sh
-build/agc examples/nullptr/main.ag -o /tmp/ag_nullptr
+build/agc examples/nullptr.ag -o /tmp/ag_nullptr
 /tmp/ag_nullptr
 ```
 
@@ -445,7 +450,8 @@ references are not diagnosed.
 | `ag::fs` (file I/O, `run`) | **Runs** | Whole-file read/write, existence checks, and `system()` through libc. |
 | `main(argc, argv)` | **Runs** | `argv` is `char**`; `argv[argc]` is null. |
 | Attributes, `comptime`, `box` | **No-op** | Parsed and ignored. |
-| `extern "c"` | **Runs (link-time, Linux and Windows)** | Exact C symbol names; link with `-L`/`-l`/`--link-arg`. No structs by value, C varargs, callbacks, or runtime DLL loading. |
+| `extern "c"` | **Runs (link-time, Linux and Windows)** | Exact C symbol names; link with `-L`/`-l`/`--link-arg` or a loaded package's `agc.mod`. No structs by value, C varargs, callbacks, or runtime DLL loading. |
+| Installed libraries, `agc.mod` | **Runs** | Automatic source roots, manifests, `agc --install`, `agc --list-libraries`, manifest link flags, versions. No dependency solver or runtime DLL loading. |
 | `test` blocks | **Parse-only** | Compiled out; `assert` unresolved. |
 | `spawn`, `async`, `await`, `<-` | **No-op** | Synchronous/pass-through. |
 | `@`-attributes on any statement | **Parse-only** | No validation. |

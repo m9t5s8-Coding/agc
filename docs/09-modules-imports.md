@@ -62,7 +62,15 @@ Searches, in order:
 
 1. the directory of the file containing the `mod` statement;
 2. each `-I` include directory, in the order given;
-3. the current working directory.
+3. each `--lib-root` directory, in the order given;
+4. each `AGC_PATH` directory;
+5. the user library root;
+6. the system library root compiled into `agc`;
+7. the current working directory.
+
+An installed package directory with an `agc.mod` manifest is checked before the
+plain `<root>/<path>.ag` file. See
+[18 — Installed libraries](18-library-system.md).
 
 The relative filename uses slashes for path components:
 
@@ -72,10 +80,16 @@ mod utils;         ->  utils.ag
 mod app::model;    ->  app/model.ag
 ```
 
-Load the standard library with `-I lib`:
+Load the standard library from the source tree with `-I lib`:
 
 ```sh
 build/agc main.ag -I lib -o main
+```
+
+After `cmake --install`, an installed compiler finds it automatically:
+
+```sh
+agc main.ag -o main
 ```
 
 A file module does **not** need a matching `mod` line inside the file. A file
@@ -293,7 +307,12 @@ The repository's `lib/` directory contains:
 ```text
 lib/ag/io.ag        # ag::io
 lib/ag/String.ag    # ag::String
+lib/ag/fs.ag        # ag::fs
+lib/ag/agc.mod      # installed package manifest
 ```
+
+There is no `ag.ag` entry point. Use direct part modules such as
+`mod ag::String;` instead of `mod ag;`.
 
 Typical setup:
 
@@ -314,7 +333,8 @@ build/agc main.ag -I lib -o main
 than `ag::String`. This lets `String.ag` define `ag::String` while the file name
 still looks like a module path.
 
-> **Runs.** Standard-library modules load with `-I lib`.
+> **Runs.** Standard-library modules load with `-I lib` from the source tree and
+> automatically from an installed compiler.
 
 ---
 

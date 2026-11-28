@@ -98,7 +98,7 @@ Limitations:
 There is no `long` or `short` keyword; use the sized spellings above. An unknown
 bare name is treated as a user-defined type.
 
-A runnable proof lives in `examples/sized_ints/main.ag`.
+A runnable proof lives in `examples/sized_ints.ag`.
 
 ---
 
