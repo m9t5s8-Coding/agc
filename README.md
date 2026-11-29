@@ -90,6 +90,29 @@ agc --list-libraries
 `make install` performs the install step only, so `sudo make install` will not
 reconfigure or rebuild the tree as root.
 
+### Installing an AGC-built application globally
+
+Use `scripts/install-global.sh` to install an executable produced by `agc`:
+
+```sh
+# System-wide: /usr/local/bin/<name>
+scripts/install-global.sh /path/to/app
+
+# Current user only: ~/.local/bin/<name>
+PREFIX=$HOME/.local scripts/install-global.sh /path/to/app
+
+# Include data files beside the installed executable.
+scripts/install-global.sh /path/to/app --assets /path/to/app/assets
+
+# Remove it again.
+scripts/install-global.sh --uninstall --name app
+```
+
+The script stores the real executable under `<prefix>/share/<name>/` and places
+a small wrapper in `<prefix>/bin/<name>`. The wrapper exports `APP_HOME` and
+`AGC_APP_HOME` so the application can find its own files. It uses `sudo`
+automatically when the prefix is not writable by the current user.
+
 The install tree contains:
 
 ```text
