@@ -1,0 +1,23 @@
+# Starter AGC application.
+#
+# Build with:
+#   make build
+#   make run
+#
+# When using a compiler built from this repository instead of an installed one:
+#   make AGC=../../build/agc INCLUDES="-I ../../lib -I modules" build
+
+mod ag::io;
+mod greeter;
+
+import ag::io { println };
+import greeter { greeting };
+
+func main(argc: i32, argv: char**) -> int {
+  if (argc > 1) {
+    println(argv[1]);
+  } else {
+    println(greeting());
+  }
+  return 0;
+}

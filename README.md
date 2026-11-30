@@ -68,6 +68,20 @@ See [`examples/README.md`](examples/README.md) for the full example index.
 Every runnable example is grouped as either a single `.ag` file or a folder when
 it needs multiple files.
 
+## Start a new project
+
+Copy the starter template:
+
+```sh
+cp -r templates/agc-app ~/my-agc-app
+cd ~/my-agc-app
+make build
+make run
+```
+
+It includes a `main.ag`, a local module under `modules/`, a Makefile, and
+build/run/install targets. See [`templates/agc-app/README.md`](templates/agc-app/README.md).
+
 ## Install
 
 Build as your normal user first, then install with elevated permissions only if

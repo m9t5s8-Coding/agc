@@ -1,0 +1,7 @@
+# Local module example.
+#
+# Loaded from main.ag with:
+#   mod greeter;
+#   import greeter { greeting };
+
+pub func greeting() -> char* => "Hello from AGC";

@@ -1,0 +1,4 @@
+/app
+/build/
+*.o
+compile_commands.json
